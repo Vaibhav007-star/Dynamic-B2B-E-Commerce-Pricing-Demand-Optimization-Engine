@@ -8,6 +8,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
     <style>
         :root {
             --bg-dark: #090d16;
@@ -397,6 +398,77 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        .workbench-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .tab-btn {
+            padding: 10px 18px;
+            border-radius: 10px;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-main);
+            border-color: var(--border-highlight);
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, rgba(37, 99, 235, 0.25), rgba(139, 92, 246, 0.25));
+            border-color: var(--accent-blue);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+        }
+
+        .tab-panel {
+            display: none;
+        }
+
+        .tab-panel.active {
+            display: block;
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        .filter-bar input, .filter-bar select {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+
+        .btn-mini {
+            padding: 5px 10px;
+            font-size: 11px;
+            border-radius: 6px;
+            background: rgba(59, 130, 246, 0.15);
+            color: #60a5fa;
+            border: 1px solid rgba(59, 130, 246, 0.35);
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .btn-mini:hover {
+            background: rgba(59, 130, 246, 0.3);
+        }
     </style>
 </head>
 <body>
@@ -449,6 +521,23 @@
                 </div>
                 <span id="scenario-delta-badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; font-weight: 700; padding: 4px 10px; border-radius: 12px; font-size: 11px;">+£26,852 (+14.4%) Profit Uplift</span>
             </div>
+            <div style="margin-top: 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--text-muted);">
+                <label style="display:flex; align-items:center; gap:8px;">
+                    Custom Cost Shock: <strong id="lbl-cost-shock" style="color:#f8fafc;">10%</strong>
+                    <input type="range" id="rng-cost-shock" min="0" max="30" value="10" oninput="document.getElementById('lbl-cost-shock').innerText=this.value+'%'">
+                    <button class="btn-mini" onclick="triggerScenario('cost_inflation', parseFloat(document.getElementById('rng-cost-shock').value), 0, 15)">Simulate</button>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px;">
+                    Competitor Cut: <strong id="lbl-comp-cut" style="color:#f8fafc;">8%</strong>
+                    <input type="range" id="rng-comp-cut" min="0" max="25" value="8" oninput="document.getElementById('lbl-comp-cut').innerText=this.value+'%'">
+                    <button class="btn-mini" onclick="triggerScenario('competitor_war', 0, parseFloat(document.getElementById('rng-comp-cut').value), 15)">Simulate</button>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px;">
+                    Margin Mandate: <strong id="lbl-margin-mandate" style="color:#f8fafc;">55%</strong>
+                    <input type="range" id="rng-margin-mandate" min="50" max="65" value="55" oninput="document.getElementById('lbl-margin-mandate').innerText=this.value+'%'">
+                    <button class="btn-mini" onclick="triggerScenario('margin_mandate', 0, 0, parseFloat(document.getElementById('rng-margin-mandate').value))">Simulate</button>
+                </label>
+            </div>
         </div>
 
         <!-- 4 Primary KPI Cards -->
@@ -486,6 +575,16 @@
             </div>
         </div>
 
+        <!-- Decision Science Workbench Tabs -->
+        <div class="workbench-tabs">
+            <button class="tab-btn active" onclick="switchWorkbenchTab('overview', this)">📊 Overview &amp; SKU Simulator</button>
+            <button class="tab-btn" onclick="switchWorkbenchTab('forecast', this)">🤖 ML Demand Forecaster</button>
+            <button class="tab-btn" onclick="switchWorkbenchTab('tiers', this)">📦 B2B Volume Tier Quotes</button>
+            <button class="tab-btn" onclick="switchWorkbenchTab('portfolio', this)">🧮 Portfolio SLSQP Optimizer</button>
+        </div>
+
+        <!-- TAB 1: Overview & SKU Simulator -->
+        <div id="tab-overview" class="tab-panel active">
         <!-- Charts & Simulator Grid -->
         <div class="grid-dashboard">
             
@@ -562,12 +661,271 @@
             </div>
 
         </div>
+        </div>
+
+        <!-- TAB 2: ML Demand Forecaster -->
+        <div id="tab-forecast" class="tab-panel">
+            <div class="grid-dashboard">
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Next-Week Demand Forecaster (LightGBM / XGBoost)</div>
+                        <span class="badge-live" style="font-size: 11px;">POST /forecast</span>
+                    </div>
+                    <div class="simulator-form">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                            <div class="form-group">
+                                <label>SKU Code</label>
+                                <input type="text" id="fc-sku" class="form-control" value="85123A">
+                            </div>
+                            <div class="form-group">
+                                <label>Proposed Price (£)</label>
+                                <input type="number" id="fc-price" step="0.05" class="form-control" value="2.95" oninput="runDemandForecast()">
+                            </div>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
+                            <div class="form-group">
+                                <label>Lag 1w Demand</label>
+                                <input type="number" id="fc-lag1" class="form-control" value="110" oninput="runDemandForecast()">
+                            </div>
+                            <div class="form-group">
+                                <label>Rolling 4w Mean</label>
+                                <input type="number" id="fc-mean4" class="form-control" value="112.5" oninput="runDemandForecast()">
+                            </div>
+                            <div class="form-group">
+                                <label>Season (Q4 Peak?)</label>
+                                <select id="fc-q4" class="form-control" onchange="runDemandForecast()">
+                                    <option value="1">Yes (Q4 Peak)</option>
+                                    <option value="0">No (Standard)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" onclick="runDemandForecast()">Run ML Forecast &amp; Sensitivity Curve</button>
+                        <div class="sim-result-box">
+                            <div class="sim-grid">
+                                <div>
+                                    <div class="sim-metric-title">PREDICTED WEEKLY DEMAND</div>
+                                    <div class="sim-metric-val" id="fc-res-demand" style="color: #60a5fa;">-- units</div>
+                                </div>
+                                <div>
+                                    <div class="sim-metric-title">ACTIVE MODEL BUNDLE</div>
+                                    <div class="sim-metric-val" id="fc-res-model" style="font-size: 16px; color: #34d399;">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card chart-card">
+                    <div class="chart-header">
+                        <div class="chart-title">Price-Demand Sensitivity Curve</div>
+                        <span style="font-size: 12px; color: var(--text-muted);">Model-predicted units across price points</span>
+                    </div>
+                    <div style="height: 290px;">
+                        <canvas id="forecastCurveChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: B2B Volume Tier Quotes -->
+        <div id="tab-tiers" class="tab-panel">
+            <div class="grid-dashboard">
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">B2B Account &amp; Volume Quote Builder</div>
+                        <span class="badge-live" style="font-size: 11px;">POST /pricing/tiers</span>
+                    </div>
+                    <div class="simulator-form">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                            <div class="form-group">
+                                <label>SKU Code</label>
+                                <input type="text" id="tier-sku" class="form-control" value="85123A" oninput="runTierQuote()">
+                            </div>
+                            <div class="form-group">
+                                <label>Customer RFM Segment</label>
+                                <select id="tier-segment" class="form-control" onchange="runTierQuote()">
+                                    <option value="Enterprise Wholesaler">Enterprise Wholesaler (-10%)</option>
+                                    <option value="Trade / Boutique Account">Trade / Boutique Account (-5%)</option>
+                                    <option value="Spot Retail Buyer">Spot Retail Buyer (Standard)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
+                            <div class="form-group">
+                                <label>Base Price (£)</label>
+                                <input type="number" id="tier-price" step="0.05" class="form-control" value="2.95" oninput="runTierQuote()">
+                            </div>
+                            <div class="form-group">
+                                <label>Unit Cost (£)</label>
+                                <input type="number" id="tier-cost" step="0.05" class="form-control" value="1.92" oninput="runTierQuote()">
+                            </div>
+                            <div class="form-group">
+                                <label>Order Quantity</label>
+                                <input type="number" id="tier-qty" min="1" class="form-control" value="50" oninput="runTierQuote()">
+                            </div>
+                        </div>
+                        <div class="sim-result-box">
+                            <div class="sim-grid">
+                                <div>
+                                    <div class="sim-metric-title">QUOTED UNIT PRICE (<span id="tier-applied-name">Bulk Pallet</span>)</div>
+                                    <div class="sim-metric-val" id="tier-res-unit" style="color: #34d399;">--</div>
+                                    <div id="tier-res-margin" style="font-size: 11px; color: #94a3b8;">Margin: --%</div>
+                                </div>
+                                <div>
+                                    <div class="sim-metric-title">TOTAL CONTRACT VALUE / PROFIT</div>
+                                    <div class="sim-metric-val" id="tier-res-total" style="color: #60a5fa;">--</div>
+                                    <div id="tier-res-profit" style="font-size: 11px; color: #34d399;">Profit: --</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">3-Tier Volume-Break Schedule (Cost-Floor Protected)</div>
+                        <span id="tier-elasticity-badge" style="font-size: 12px; color: var(--text-muted);">Elasticity: --</span>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Tier</th>
+                                <th>Quantity Break</th>
+                                <th>Unit Price</th>
+                                <th>Discount</th>
+                                <th>Gross Margin</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tier-schedule-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: Portfolio SLSQP Optimizer -->
+        <div id="tab-portfolio" class="tab-panel">
+            <div class="card" style="margin-bottom: 24px;">
+                <div class="chart-header">
+                    <div>
+                        <div class="chart-title">Multi-SKU Cross-Elasticity &amp; Cannibalization Optimizer (SciPy SLSQP)</div>
+                        <span style="font-size: 12px; color: var(--text-muted);">Jointly optimizes substitute SKUs under a corporate portfolio gross margin constraint</span>
+                    </div>
+                    <button class="btn btn-primary" onclick="runPortfolioOptimize()">⚡ Run Joint SLSQP Optimization</button>
+                </div>
+                <div style="display: flex; gap: 24px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; font-size: 13px;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        Target Portfolio Margin Floor: <strong id="lbl-port-margin" style="color:#60a5fa;">42%</strong>
+                        <input type="range" id="rng-port-margin" min="35" max="55" value="42" oninput="document.getElementById('lbl-port-margin').innerText=this.value+'%'; runPortfolioOptimize();">
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        Cross-Elasticity (Substitution): <strong id="lbl-port-cross" style="color:#a78bfa;">0.22</strong>
+                        <input type="range" id="rng-port-cross" min="0" max="0.5" step="0.02" value="0.22" oninput="document.getElementById('lbl-port-cross').innerText=parseFloat(this.value).toFixed(2); runPortfolioOptimize();">
+                    </label>
+                    <div id="port-summary-badge" style="margin-left:auto; font-weight:700; color:#34d399;">Ready to optimize</div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Product</th>
+                            <th>Base Price</th>
+                            <th>SLSQP Optimal</th>
+                            <th>Price Shift</th>
+                            <th>Base Profit</th>
+                            <th>Optimized Profit</th>
+                        </tr>
+                    </thead>
+                    <tbody id="portfolio-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Visual Analytics Command Deck (Apache ECharts) -->
+        <div style="margin-top: 10px; margin-bottom: 24px;">
+            <div class="hero-banner" style="margin-bottom: 18px;">
+                <div>
+                    <h2 style="font-size: 22px;">🔥 Visual Analytics Command Deck</h2>
+                    <p style="color: var(--text-muted); font-size: 13px;">Interactive ECharts telemetry across 3,484 SKUs, elasticity frontiers, profit bridges, and 2-year wholesale trends. Hover, zoom, or click bubbles to inspect SKUs.</p>
+                </div>
+                <span class="badge-live">GET /analytics/visualizations</span>
+            </div>
+
+            <!-- Row 1: Elasticity Frontier + Profit Bridge Waterfall -->
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Elasticity × Price Shift × Profit Uplift Frontier</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Scroll to zoom • Click bubble to load SKU</span>
+                    </div>
+                    <div id="echart-frontier" style="height: 360px; width: 100%;"></div>
+                </div>
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Portfolio Profit Uplift Waterfall Bridge</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Static Baseline → Optimized (£)</span>
+                    </div>
+                    <div id="echart-waterfall" style="height: 360px; width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Row 2: Monthly Revenue/Profit/Wholesale% + Action Donut -->
+            <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">2-Year Wholesale Revenue, Gross Profit &amp; B2B Share</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Drag slider below chart to zoom time window</span>
+                    </div>
+                    <div id="echart-monthly" style="height: 340px; width: 100%;"></div>
+                </div>
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Price Action Split (3,484 SKUs)</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Increase vs. Decrease vs. Hold</span>
+                    </div>
+                    <div id="echart-donut" style="height: 340px; width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Row 3: Price Histogram + Top 12 Profit SKUs + Country Treemap -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px;">
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Price Shift Distribution</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Guardrail: ±20% Cap</span>
+                    </div>
+                    <div id="echart-hist" style="height: 310px; width: 100%;"></div>
+                </div>
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Top 12 Profit-Uplift SKUs</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Incremental £ Profit</span>
+                    </div>
+                    <div id="echart-top-skus" style="height: 310px; width: 100%;"></div>
+                </div>
+                <div class="card">
+                    <div class="chart-header">
+                        <div class="chart-title">Top Wholesale Markets Treemap</div>
+                        <span style="font-size: 11px; color: var(--text-muted);">Sized by Revenue (£)</span>
+                    </div>
+                    <div id="echart-treemap" style="height: 310px; width: 100%;"></div>
+                </div>
+            </div>
+        </div>
 
         <!-- Catalog Sample Explorer Table -->
         <div class="card table-card">
             <div class="chart-header">
-                <div class="chart-title">Catalog Dynamic Pricing Recommendations (Sample)</div>
-                <span style="font-size: 12px; color: var(--text-muted);">Displaying 10 of 3,484 Optimized SKUs</span>
+                <div>
+                    <div class="chart-title">Live Catalog Dynamic Pricing Explorer</div>
+                    <span id="catalog-count-label" style="font-size: 12px; color: var(--text-muted);">Loading catalog recommendations...</span>
+                </div>
+                <div class="filter-bar" style="margin-bottom: 0;">
+                    <input type="text" id="catalog-search" placeholder="Search SKU or description..." oninput="debouncedCatalogFetch()">
+                    <select id="catalog-action-filter" onchange="fetchCatalogResults()">
+                        <option value="">All Actions</option>
+                        <option value="Increase">Increase Only</option>
+                        <option value="Decrease">Decrease Only</option>
+                        <option value="Hold">Hold Only</option>
+                    </select>
+                </div>
             </div>
             
             <table>
@@ -581,10 +939,11 @@
                         <th>Action</th>
                         <th>Expected Profit</th>
                         <th>Strategy Rationale</th>
+                        <th>Inspect</th>
                     </tr>
                 </thead>
                 <tbody id="catalog-table-body">
-                    <!-- Populated dynamically via JS -->
+                    <!-- Populated dynamically via /pricing/results -->
                 </tbody>
             </table>
         </div>
@@ -606,8 +965,83 @@
             { sku: "22383", desc: "LUNCH BAG SUKI DESIGN", base: 1.65, cost: 1.07, rec: 1.98, change: 20.0, profit: 118.00, base_p: 97.40, action: "Increase", rationale: "Stable replenishment item supporting targeted price uplift." }
         ];
 
-        // Populate Table
-        function renderTable() {
+        // Workbench Tab Switching
+        function switchWorkbenchTab(tabName, btn) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('tab-' + tabName).classList.add('active');
+            if (tabName === 'forecast') runDemandForecast();
+            if (tabName === 'tiers') runTierQuote();
+            if (tabName === 'portfolio') runPortfolioOptimize();
+        }
+
+        // Live Catalog Explorer via /pricing/results
+        let catalogTimer = null;
+        function debouncedCatalogFetch() {
+            clearTimeout(catalogTimer);
+            catalogTimer = setTimeout(fetchCatalogResults, 250);
+        }
+
+        async function fetchCatalogResults() {
+            const search = document.getElementById("catalog-search").value.trim();
+            const action = document.getElementById("catalog-action-filter").value;
+            const params = new URLSearchParams({ limit: "25" });
+            if (search) params.set("search", search);
+            if (action) params.set("action", action);
+
+            try {
+                const res = await fetch("/pricing/results?" + params.toString());
+                if (!res.ok) return renderTableFallback();
+                const data = await res.json();
+                document.getElementById("catalog-count-label").innerText =
+                    `Showing ${data.results.length} of ${data.total_recommendations.toLocaleString()} matching SKUs`;
+                const tbody = document.getElementById("catalog-table-body");
+                tbody.innerHTML = data.results.map(p => {
+                    const act = p.price_change_pct > 0.01 ? "Increase" : (p.price_change_pct < -0.01 ? "Decrease" : "Hold");
+                    const cls = act === "Increase" ? "tag-increase" : (act === "Decrease" ? "tag-decrease" : "tag-hold");
+                    return `
+                        <tr>
+                            <td style="font-weight: 700; color: #60a5fa;">${p.sku}</td>
+                            <td>${p.description}</td>
+                            <td>£${p.base_price.toFixed(2)}</td>
+                            <td>£${p.unit_cost.toFixed(2)}</td>
+                            <td style="font-weight: 700; color: #34d399;">£${p.recommended_price.toFixed(2)}</td>
+                            <td><span class="tag-action ${cls}">${act} (${p.price_change_pct > 0 ? '+' : ''}${p.price_change_pct.toFixed(1)}%)</span></td>
+                            <td style="font-weight: 600;">£${p.expected_profit.toFixed(2)}</td>
+                            <td style="color: var(--text-muted); font-size: 12px;">${p.rationale}</td>
+                            <td><button class="btn-mini" onclick="inspectSku('${p.sku}', ${p.base_price}, ${p.unit_cost}, ${p.baseline_demand})">Load</button></td>
+                        </tr>
+                    `;
+                }).join("");
+            } catch (err) {
+                renderTableFallback();
+            }
+        }
+
+        function inspectSku(sku, basePrice, unitCost, baseDemand) {
+            const sel = document.getElementById("sim-product-select");
+            if (![...sel.options].some(o => o.value === sku)) {
+                const opt = document.createElement("option");
+                opt.value = sku;
+                opt.text = sku + " (Loaded)";
+                sel.add(opt);
+            }
+            sel.value = sku;
+            document.getElementById("sim-price").value = basePrice;
+            document.getElementById("sim-cost").value = unitCost;
+            document.getElementById("sim-demand").value = Math.max(1, Math.round(baseDemand));
+            document.getElementById("fc-sku").value = sku;
+            document.getElementById("fc-price").value = basePrice;
+            document.getElementById("tier-sku").value = sku;
+            document.getElementById("tier-price").value = basePrice;
+            document.getElementById("tier-cost").value = unitCost;
+            calculateDynamicPrice();
+            window.scrollTo({ top: 380, behavior: "smooth" });
+        }
+
+        // Populate Fallback Table
+        function renderTableFallback() {
             const tbody = document.getElementById("catalog-table-body");
             tbody.innerHTML = sampleProducts.map(p => `
                 <tr>
@@ -623,6 +1057,7 @@
                     </td>
                     <td style="font-weight: 600;">£${p.profit.toFixed(2)}</td>
                     <td style="color: var(--text-muted); font-size: 12px;">${p.rationale}</td>
+                    <td><button class="btn-mini" onclick="inspectSku('${p.sku}', ${p.base}, ${p.cost}, 120)">Load</button></td>
                 </tr>
             `).join("");
         }
@@ -785,11 +1220,353 @@
             });
         }
 
+        let forecastChartInstance = null;
+
+        async function runDemandForecast() {
+            const sku = document.getElementById("fc-sku").value.trim() || "85123A";
+            const price = parseFloat(document.getElementById("fc-price").value) || 2.95;
+            const lag1 = parseFloat(document.getElementById("fc-lag1").value) || 110;
+            const mean4 = parseFloat(document.getElementById("fc-mean4").value) || 112.5;
+            const isQ4 = parseInt(document.getElementById("fc-q4").value, 10);
+
+            const multipliers = [0.75, 0.85, 0.95, 1.0, 1.05, 1.15, 1.25];
+            const prices = multipliers.map(m => parseFloat((price * m).toFixed(2)));
+
+            try {
+                const calls = prices.map(p => fetch("/forecast", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        sku, avg_price: p,
+                        lag_1_demand: lag1, lag_2_demand: lag1 * 0.96, lag_4_demand: mean4, lag_8_demand: mean4,
+                        rolling_mean_4w: mean4, rolling_mean_8w: mean4, rolling_std_4w: 8.2,
+                        month: isQ4 ? 11 : 5, quarter: isQ4 ? 4 : 2, week_of_year: isQ4 ? 46 : 20, is_q4: isQ4
+                    })
+                }).then(r => r.json()));
+
+                const results = await Promise.all(calls);
+                const mid = results[3];
+                document.getElementById("fc-res-demand").innerText = mid.predicted_weekly_demand.toFixed(1) + " units";
+                document.getElementById("fc-res-model").innerText = mid.model_used;
+
+                const ctx = document.getElementById("forecastCurveChart").getContext("2d");
+                const demands = results.map(r => r.predicted_weekly_demand);
+                if (forecastChartInstance) forecastChartInstance.destroy();
+                forecastChartInstance = new Chart(ctx, {
+                    type: "line",
+                    data: {
+                        labels: prices.map(p => "£" + p.toFixed(2)),
+                        datasets: [{
+                            label: "Predicted Weekly Demand (Units)",
+                            data: demands,
+                            borderColor: "#60a5fa",
+                            backgroundColor: "rgba(59, 130, 246, 0.18)",
+                            fill: true,
+                            tension: 0.35,
+                            pointRadius: 5,
+                            pointBackgroundColor: "#34d399"
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { labels: { color: "#cbd5e1" } } },
+                        scales: {
+                            x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(255,255,255,0.05)" } },
+                            y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(255,255,255,0.06)" } }
+                        }
+                    }
+                });
+            } catch (err) {
+                console.error("Forecast error", err);
+            }
+        }
+
+        async function runTierQuote() {
+            const sku = document.getElementById("tier-sku").value.trim() || "85123A";
+            const segment = document.getElementById("tier-segment").value;
+            const base_price = parseFloat(document.getElementById("tier-price").value) || 2.95;
+            const unit_cost = parseFloat(document.getElementById("tier-cost").value) || 1.92;
+            const order_quantity = parseInt(document.getElementById("tier-qty").value, 10) || 50;
+
+            try {
+                const res = await fetch("/pricing/tiers", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sku, base_price, unit_cost, customer_segment: segment, order_quantity })
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                document.getElementById("tier-applied-name").innerText = data.applicable_tier;
+                document.getElementById("tier-res-unit").innerText = "£" + data.quoted_unit_price.toFixed(2);
+                document.getElementById("tier-res-margin").innerText = `Gross Margin: ${data.quoted_margin_pct.toFixed(1)}% (Seg Factor: ${data.segment_discount_factor.toFixed(2)}x)`;
+                document.getElementById("tier-res-total").innerText = "£" + data.total_order_value.toLocaleString(undefined, { minimumFractionDigits: 2 });
+                document.getElementById("tier-res-profit").innerText = `Order Profit: £${data.total_order_profit.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+                document.getElementById("tier-elasticity-badge").innerText = `SKU Elasticity: ${data.elasticity_used.toFixed(2)}`;
+
+                document.getElementById("tier-schedule-body").innerHTML = data.tiers.map(t => `
+                    <tr style="${t.tier_name === data.applicable_tier ? 'background: rgba(59,130,246,0.12);' : ''}">
+                        <td style="font-weight:700; color:${t.tier_name === data.applicable_tier ? '#34d399' : '#f8fafc'};">${t.tier_name}</td>
+                        <td>${t.quantity_range}</td>
+                        <td style="font-weight:700;">£${t.unit_price.toFixed(2)}</td>
+                        <td>-${t.discount_pct.toFixed(1)}%</td>
+                        <td>${t.gross_margin_pct.toFixed(1)}%</td>
+                    </tr>
+                `).join("");
+            } catch (err) {
+                console.error("Tier quote error", err);
+            }
+        }
+
+        async function runPortfolioOptimize() {
+            const target_portfolio_margin_pct = parseFloat(document.getElementById("rng-port-margin").value) || 52.0;
+            const cross_elasticity = parseFloat(document.getElementById("rng-port-cross").value) || 0.22;
+            const bundle = sampleProducts.slice(0, 5).map(p => ({
+                sku: p.sku,
+                name: p.desc,
+                base_price: p.base,
+                unit_cost: p.cost,
+                base_demand: 120
+            }));
+
+            try {
+                const res = await fetch("/portfolio/optimize", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ products: bundle, target_portfolio_margin_pct, max_price_delta_pct: 20.0, cross_elasticity })
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                const sign = data.profit_uplift_gbp >= 0 ? "+" : "";
+                document.getElementById("port-summary-badge").innerText =
+                    `Optimal Profit: £${data.optimized_profit.toLocaleString()} (${sign}${data.profit_uplift_pct.toFixed(1)}%) | Portfolio Margin: ${data.optimized_margin_pct.toFixed(2)}%`;
+
+                document.getElementById("portfolio-table-body").innerHTML = data.sku_allocations.map(s => {
+                    const sSign = s.price_change_pct > 0 ? "+" : "";
+                    return `
+                        <tr>
+                            <td style="font-weight:700; color:#60a5fa;">${s.sku}</td>
+                            <td>${s.name}</td>
+                            <td>£${s.base_price.toFixed(2)}</td>
+                            <td style="font-weight:700; color:#34d399;">£${s.optimized_price.toFixed(2)}</td>
+                            <td><span class="tag-action ${s.price_change_pct >= 0 ? 'tag-increase' : 'tag-decrease'}">${sSign}${s.price_change_pct.toFixed(1)}%</span></td>
+                            <td>£${s.baseline_profit.toFixed(2)}</td>
+                            <td style="font-weight:700; color:#34d399;">£${s.expected_profit.toFixed(2)}</td>
+                        </tr>
+                    `;
+                }).join("");
+            } catch (err) {
+                console.error("Portfolio optimize error", err);
+            }
+        }
+
         // Initialize on load
+        async function loadVisualAnalyticsDeck() {
+            if (typeof echarts === "undefined") return;
+            try {
+                const res = await fetch("/analytics/visualizations");
+                if (!res.ok) return;
+                const viz = await res.json();
+
+                const darkText = "#94a3b8";
+                const gridLine = "rgba(255,255,255,0.06)";
+
+                // 1. Elasticity x Price Shift Bubble Frontier
+                const frontierChart = echarts.init(document.getElementById("echart-frontier"));
+                const colorMap = { Increase: "#10b981", Decrease: "#f59e0b", Hold: "#64748b" };
+                frontierChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: {
+                        trigger: "item",
+                        backgroundColor: "rgba(15,23,42,0.95)",
+                        borderColor: "rgba(59,130,246,0.4)",
+                        textStyle: { color: "#f8fafc", fontSize: 12 },
+                        formatter: p => {
+                            const d = p.data.raw;
+                            return `<b>${d.sku}</b> — ${d.desc}<br/>Elasticity: <b>${d.elasticity}</b><br/>Price Shift: <b>${d.price_change_pct > 0 ? '+' : ''}${d.price_change_pct}%</b><br/>Profit Delta: <b style="color:#34d399">+£${d.profit_delta.toFixed(2)}</b><br/>Margin: <b>${d.expected_margin_pct}%</b>`;
+                        }
+                    },
+                    dataZoom: [{ type: "inside" }],
+                    xAxis: { name: "Price Elasticity", nameLocation: "middle", nameGap: 26, axisLabel: { color: darkText }, nameTextStyle: { color: darkText }, splitLine: { lineStyle: { color: gridLine } } },
+                    yAxis: { name: "Price Shift (%)", axisLabel: { color: darkText, formatter: "{value}%" }, nameTextStyle: { color: darkText }, splitLine: { lineStyle: { color: gridLine } } },
+                    series: [{
+                        type: "scatter",
+                        data: viz.scatter_frontier.map(d => ({
+                            value: [d.elasticity, d.price_change_pct],
+                            symbolSize: Math.max(8, Math.min(34, Math.sqrt(Math.abs(d.profit_delta)) * 1.4)),
+                            itemStyle: { color: colorMap[d.action] || "#3b82f6", opacity: 0.82, shadowBlur: 10, shadowColor: colorMap[d.action] || "#3b82f6" },
+                            raw: d
+                        }))
+                    }]
+                });
+                frontierChart.on("click", params => {
+                    if (params.data && params.data.raw) {
+                        fetch(`/pricing/results?limit=1&search=${encodeURIComponent(params.data.raw.sku)}`)
+                            .then(r => r.json())
+                            .then(resData => {
+                                if (resData.results && resData.results.length > 0) {
+                                    const item = resData.results[0];
+                                    inspectSku(item.sku, item.base_price, item.unit_cost, item.baseline_demand);
+                                }
+                            });
+                    }
+                });
+
+                // 2. Profit Waterfall Bridge
+                const wf = viz.waterfall;
+                const wfChart = echarts.init(document.getElementById("echart-waterfall"));
+                wfChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+                    xAxis: {
+                        type: "category",
+                        data: ["Static Baseline", "+Price Uplifts", "+Volume Unlocks", "Optimized Profit"],
+                        axisLabel: { color: darkText, fontSize: 11 }
+                    },
+                    yAxis: { type: "value", axisLabel: { color: darkText, formatter: v => "£" + (v/1000).toFixed(0) + "k" }, splitLine: { lineStyle: { color: gridLine } } },
+                    series: [
+                        {
+                            type: "bar",
+                            stack: "Total",
+                            itemStyle: { borderColor: "transparent", color: "transparent" },
+                            emphasis: { itemStyle: { borderColor: "transparent", color: "transparent" } },
+                            data: [0, wf.baseline_profit, wf.baseline_profit + wf.increase_uplift, 0]
+                        },
+                        {
+                            type: "bar",
+                            stack: "Total",
+                            label: { show: true, position: "top", color: "#f8fafc", formatter: p => "£" + (p.value/1000).toFixed(1) + "k" },
+                            data: [
+                                { value: wf.baseline_profit, itemStyle: { color: "#64748b", borderRadius: [6,6,0,0] } },
+                                { value: wf.increase_uplift, itemStyle: { color: "#10b981", borderRadius: [6,6,0,0] } },
+                                { value: wf.decrease_uplift, itemStyle: { color: "#3b82f6", borderRadius: [6,6,0,0] } },
+                                { value: wf.optimized_profit, itemStyle: { color: "#8b5cf6", borderRadius: [6,6,0,0] } }
+                            ]
+                        }
+                    ]
+                });
+
+                // 3. Monthly Revenue, Profit & Wholesale % Time Series
+                const mChart = echarts.init(document.getElementById("echart-monthly"));
+                mChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { trigger: "axis" },
+                    legend: { data: ["Revenue (£)", "Gross Profit (£)", "Wholesale Share %"], textStyle: { color: "#cbd5e1" } },
+                    dataZoom: [{ type: "slider", height: 18, bottom: 4, textStyle: { color: darkText } }],
+                    xAxis: { type: "category", data: viz.monthly_trends.map(m => m.month), axisLabel: { color: darkText } },
+                    yAxis: [
+                        { type: "value", axisLabel: { color: darkText, formatter: v => "£" + (v/1000).toFixed(0) + "k" }, splitLine: { lineStyle: { color: gridLine } } },
+                        { type: "value", min: 0, max: 100, axisLabel: { color: "#a78bfa", formatter: "{value}%" }, splitLine: { show: false } }
+                    ],
+                    series: [
+                        {
+                            name: "Revenue (£)", type: "line", smooth: true,
+                            data: viz.monthly_trends.map(m => m.revenue),
+                            lineStyle: { width: 3, color: "#3b82f6" },
+                            areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "rgba(59,130,246,0.35)" }, { offset: 1, color: "rgba(59,130,246,0.02)" }]) }
+                        },
+                        {
+                            name: "Gross Profit (£)", type: "line", smooth: true,
+                            data: viz.monthly_trends.map(m => m.profit),
+                            lineStyle: { width: 3, color: "#10b981" },
+                            areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "rgba(16,185,129,0.35)" }, { offset: 1, color: "rgba(16,185,129,0.02)" }]) }
+                        },
+                        {
+                            name: "Wholesale Share %", type: "line", yAxisIndex: 1, smooth: true,
+                            data: viz.monthly_trends.map(m => m.wholesale_pct),
+                            lineStyle: { width: 2, type: "dashed", color: "#a78bfa" }
+                        }
+                    ]
+                });
+
+                // 4. Action Split Donut
+                const donutChart = echarts.init(document.getElementById("echart-donut"));
+                donutChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { trigger: "item", formatter: "{b}: <b>{c}</b> SKUs ({d}%)" },
+                    legend: { bottom: 0, textStyle: { color: "#cbd5e1" } },
+                    series: [{
+                        type: "pie",
+                        radius: ["48%", "74%"],
+                        itemStyle: { borderRadius: 8, borderColor: "#0f172a", borderWidth: 3 },
+                        label: { color: "#f8fafc", formatter: "{b}\n{d}%" },
+                        data: [
+                            { value: viz.action_breakdown.Increase, name: "Price Increase", itemStyle: { color: "#10b981" } },
+                            { value: viz.action_breakdown.Decrease, name: "Volume Decrease", itemStyle: { color: "#f59e0b" } },
+                            { value: viz.action_breakdown.Hold, name: "Hold", itemStyle: { color: "#64748b" } }
+                        ]
+                    }]
+                });
+
+                // 5. Price Shift Histogram
+                const histChart = echarts.init(document.getElementById("echart-hist"));
+                histChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { trigger: "axis" },
+                    xAxis: { type: "category", data: viz.price_histogram.map(h => h.bucket), axisLabel: { color: darkText, rotate: 28, fontSize: 10 } },
+                    yAxis: { type: "value", axisLabel: { color: darkText }, splitLine: { lineStyle: { color: gridLine } } },
+                    series: [{
+                        type: "bar",
+                        data: viz.price_histogram.map(h => h.count),
+                        itemStyle: {
+                            borderRadius: [6, 6, 0, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "#60a5fa" }, { offset: 1, color: "#8b5cf6" }])
+                        }
+                    }]
+                });
+
+                // 6. Top 12 Profit-Uplift SKUs
+                const topSkusChart = echarts.init(document.getElementById("echart-top-skus"));
+                const reversedTop = [...viz.top_uplift_skus].reverse();
+                topSkusChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { trigger: "axis", formatter: p => `${p[0].name}: <b>+£${p[0].value.toFixed(2)}</b>` },
+                    grid: { left: 72, right: 20, top: 10, bottom: 24 },
+                    xAxis: { type: "value", axisLabel: { color: darkText, formatter: "£{value}" }, splitLine: { lineStyle: { color: gridLine } } },
+                    yAxis: { type: "category", data: reversedTop.map(s => s.sku), axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+                    series: [{
+                        type: "bar",
+                        data: reversedTop.map(s => s.profit_delta),
+                        itemStyle: {
+                            borderRadius: [0, 6, 6, 0],
+                            color: new echarts.graphic.LinearGradient(1, 0, 0, 0, [{ offset: 0, color: "#10b981" }, { offset: 1, color: "#059669" }])
+                        }
+                    }]
+                });
+
+                // 7. Top Wholesale Markets Treemap
+                const tmChart = echarts.init(document.getElementById("echart-treemap"));
+                tmChart.setOption({
+                    backgroundColor: "transparent",
+                    tooltip: { formatter: p => `<b>${p.name}</b><br/>Revenue: £${p.value.toLocaleString()}` },
+                    series: [{
+                        type: "treemap",
+                        roam: false,
+                        nodeClick: false,
+                        breadcrumb: { show: false },
+                        label: { show: true, formatter: "{b}\n£{c}" },
+                        itemStyle: { borderColor: "#090d16", borderWidth: 2, gapWidth: 2 },
+                        data: viz.top_countries.map((c, idx) => ({
+                            name: c.country,
+                            value: Math.round(c.revenue),
+                            itemStyle: { color: ["#2563eb", "#7c3aed", "#059669", "#0284c7", "#d97706", "#4f46e5", "#0d9488", "#db2777", "#65a30d", "#6366f1"][idx % 10] }
+                        }))
+                    }]
+                });
+
+                window.addEventListener("resize", () => {
+                    [frontierChart, wfChart, mChart, donutChart, histChart, topSkusChart, tmChart].forEach(c => c.resize());
+                });
+            } catch (err) {
+                console.error("Visual analytics deck error", err);
+            }
+        }
+
         window.addEventListener("DOMContentLoaded", () => {
-            renderTable();
+            fetchCatalogResults();
             renderCharts();
             calculateDynamicPrice();
+            loadVisualAnalyticsDeck();
         });
     </script>
 </body>

@@ -114,3 +114,81 @@ class ScenarioSimulateResponse(BaseModel):
     recommended_price_uplift_pct: float
     strategic_recommendation: str
     actionable_mitigation: str
+
+
+class TieredPricingRequest(BaseModel):
+    sku: str = Field(..., json_schema_extra={"example": "85123A"})
+    base_price: float = Field(..., gt=0, json_schema_extra={"example": 2.95})
+    unit_cost: float = Field(..., gt=0, json_schema_extra={"example": 1.92})
+    customer_segment: str = Field(
+        "Enterprise Wholesaler",
+        json_schema_extra={"example": "Enterprise Wholesaler"}
+    )
+    order_quantity: int = Field(50, ge=1, le=100000, json_schema_extra={"example": 50})
+    min_gross_margin_pct: float = Field(15.0, ge=0.0, le=90.0)
+
+
+class TierLevelItem(BaseModel):
+    tier_name: str
+    quantity_range: str
+    unit_price: float
+    discount_pct: float
+    gross_margin_pct: float
+
+
+class TieredPricingResponse(BaseModel):
+    sku: str
+    customer_segment: str
+    segment_discount_factor: float
+    order_quantity: int
+    applicable_tier: str
+    quoted_unit_price: float
+    total_order_value: float
+    total_order_profit: float
+    quoted_margin_pct: float
+    elasticity_used: float
+    tiers: List[TierLevelItem]
+
+
+class PortfolioSkuInput(BaseModel):
+    sku: str
+    name: Optional[str] = None
+    base_price: float = Field(..., gt=0)
+    unit_cost: float = Field(..., gt=0)
+    base_demand: float = Field(..., gt=0)
+    own_elasticity: Optional[float] = None
+
+
+class PortfolioOptimizeRequest(BaseModel):
+    products: List[PortfolioSkuInput] = Field(..., min_length=2, max_length=25)
+    target_portfolio_margin_pct: float = Field(52.0, ge=10.0, le=85.0)
+    max_price_delta_pct: float = Field(20.0, ge=1.0, le=50.0)
+    cross_elasticity: float = Field(0.22, ge=0.0, le=0.8)
+
+
+class PortfolioSkuResult(BaseModel):
+    sku: str
+    name: str
+    base_price: float
+    optimized_price: float
+    price_change_pct: float
+    unit_cost: float
+    baseline_demand: float
+    expected_demand: float
+    baseline_profit: float
+    expected_profit: float
+
+
+class PortfolioOptimizeResponse(BaseModel):
+    solver_success: bool
+    solver_message: str
+    target_margin_pct: float
+    baseline_revenue: float
+    optimized_revenue: float
+    baseline_profit: float
+    optimized_profit: float
+    profit_uplift_gbp: float
+    profit_uplift_pct: float
+    baseline_margin_pct: float
+    optimized_margin_pct: float
+    sku_allocations: List[PortfolioSkuResult]

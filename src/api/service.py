@@ -12,12 +12,16 @@ import pandas as pd
 import numpy as np
 
 from src.optimization.price_optimizer import DynamicPriceOptimizer
+from src.optimization.b2b_tiered_pricing import B2BTieredPricingEngine
+from src.optimization.portfolio_optimizer import PortfolioCannibalizationOptimizer
 from src.api.schemas import (
     ProductItem, ProductListResponse,
     ForecastRequest, ForecastResponse,
     PricingRecommendRequest, PricingRecommendResponse,
     PricingResultsResponse, BusinessImpactResponse,
-    ScenarioSimulateRequest, ScenarioSimulateResponse
+    ScenarioSimulateRequest, ScenarioSimulateResponse,
+    TieredPricingRequest, TierLevelItem, TieredPricingResponse,
+    PortfolioOptimizeRequest, PortfolioSkuResult, PortfolioOptimizeResponse
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -188,11 +192,32 @@ class PricingService:
         )
         return PricingRecommendResponse(**res)
 
-    def get_pricing_results(self, limit: int = 100) -> PricingResultsResponse:
+    def get_pricing_results(
+        self,
+        limit: int = 100,
+        search: str = None,
+        action: str = None
+    ) -> PricingResultsResponse:
         if self.recommendations_df is None or len(self.recommendations_df) == 0:
             return PricingResultsResponse(total_recommendations=0, results=[])
-        
-        sub = self.recommendations_df.head(limit)
+
+        df = self.recommendations_df
+        if search:
+            q = search.strip().lower()
+            sku_match = df["sku"].astype(str).str.lower().str.contains(q, na=False)
+            desc_match = df["description"].astype(str).str.lower().str.contains(q, na=False)
+            df = df[sku_match | desc_match]
+
+        if action:
+            act = action.strip().lower()
+            if act == "increase":
+                df = df[df["price_change_pct"] > 0.01]
+            elif act == "decrease":
+                df = df[df["price_change_pct"] < -0.01]
+            elif act == "hold":
+                df = df[df["price_change_pct"].abs() <= 0.01]
+
+        sub = df.head(limit)
         results = [
             PricingRecommendResponse(
                 sku=str(row["sku"]),
@@ -213,7 +238,7 @@ class PricingService:
             )
             for _, row in sub.iterrows()
         ]
-        return PricingResultsResponse(total_recommendations=len(self.recommendations_df), results=results)
+        return PricingResultsResponse(total_recommendations=len(df), results=results)
 
     def get_business_impact(self) -> BusinessImpactResponse:
         if self.impact_summary is None:
@@ -301,6 +326,232 @@ class PricingService:
                 strategic_recommendation="Execute balanced portfolio pricing: +2,160 targeted price increases, -1,306 elastic volume-unlock decreases.",
                 actionable_mitigation="Maintain weekly re-optimization cadence and review human-in-the-loop exception approvals for price shifts > 15%."
             )
+
+    def calculate_tiered_quote(self, req: TieredPricingRequest) -> TieredPricingResponse:
+        segment_factors = {
+            "spot retail buyer": ("Spot Retail Buyer", 1.00),
+            "trade / boutique account": ("Trade / Boutique Account", 0.95),
+            "enterprise wholesaler": ("Enterprise Wholesaler", 0.90),
+        }
+        seg_key = req.customer_segment.strip().lower()
+        seg_label, seg_factor = segment_factors.get(seg_key, ("Spot Retail Buyer", 1.00))
+
+        elasticity = float(
+            self.optimizer.sku_elasticities.get(req.sku, self.optimizer.default_elasticity)
+        )
+        opt_res = self.optimizer.optimize_sku(
+            sku=req.sku,
+            description=f"SKU {req.sku}",
+            base_price=req.base_price,
+            unit_cost=req.unit_cost,
+            base_demand=max(float(req.order_quantity), 10.0)
+        )
+        base_rec_price = opt_res["recommended_price"] * seg_factor
+
+        tiered_engine = B2BTieredPricingEngine()
+        schedule = tiered_engine.calculate_volume_tier_schedule(
+            base_recommended_price=base_rec_price,
+            unit_cost=req.unit_cost,
+            elasticity=elasticity,
+            min_gross_margin_pct=req.min_gross_margin_pct
+        )
+
+        tier_order = [
+            ("Tier 1 (Spot)", schedule["tier_1_spot"]),
+            ("Tier 2 (Case Pack)", schedule["tier_2_case"]),
+            ("Tier 3 (Bulk Pallet)", schedule["tier_3_bulk"]),
+        ]
+        tiers = [
+            TierLevelItem(
+                tier_name=label,
+                quantity_range=t["quantity_range"],
+                unit_price=float(t["unit_price"]),
+                discount_pct=float(t["discount_pct"]),
+                gross_margin_pct=float(t["gross_margin_pct"])
+            )
+            for label, t in tier_order
+        ]
+
+        if req.order_quantity >= 50:
+            chosen_label, chosen = tier_order[2]
+        elif req.order_quantity >= 12:
+            chosen_label, chosen = tier_order[1]
+        else:
+            chosen_label, chosen = tier_order[0]
+
+        quoted_price = float(chosen["unit_price"])
+        total_val = round(quoted_price * req.order_quantity, 2)
+        total_profit = round((quoted_price - req.unit_cost) * req.order_quantity, 2)
+
+        return TieredPricingResponse(
+            sku=req.sku,
+            customer_segment=seg_label,
+            segment_discount_factor=seg_factor,
+            order_quantity=req.order_quantity,
+            applicable_tier=chosen_label,
+            quoted_unit_price=quoted_price,
+            total_order_value=total_val,
+            total_order_profit=total_profit,
+            quoted_margin_pct=float(chosen["gross_margin_pct"]),
+            elasticity_used=round(elasticity, 3),
+            tiers=tiers
+        )
+
+    def optimize_portfolio(self, req: PortfolioOptimizeRequest) -> PortfolioOptimizeResponse:
+        n = len(req.products)
+        products_payload = []
+        E = np.zeros((n, n), dtype=float)
+
+        for i, p in enumerate(req.products):
+            own_e = (
+                p.own_elasticity
+                if p.own_elasticity is not None
+                else float(self.optimizer.sku_elasticities.get(p.sku, self.optimizer.default_elasticity))
+            )
+            products_payload.append({
+                "sku": p.sku,
+                "name": p.name or f"SKU {p.sku}",
+                "base_price": p.base_price,
+                "unit_cost": p.unit_cost,
+                "base_demand": p.base_demand,
+                "own_elasticity": own_e,
+            })
+            for j in range(n):
+                E[i, j] = own_e if i == j else req.cross_elasticity
+
+        port_opt = PortfolioCannibalizationOptimizer(
+            target_portfolio_margin_pct=req.target_portfolio_margin_pct,
+            max_price_delta_pct=req.max_price_delta_pct
+        )
+        res = port_opt.optimize_portfolio_bundle(products_payload, cross_elasticity_matrix=E)
+
+        base_profit = res["portfolio_baseline_profit"]
+        opt_profit = res["portfolio_optimized_profit"]
+
+        return PortfolioOptimizeResponse(
+            solver_success=res["solver_converged"],
+            solver_message=res["solver_message"],
+            target_margin_pct=req.target_portfolio_margin_pct,
+            baseline_revenue=res["portfolio_baseline_revenue"],
+            optimized_revenue=res["portfolio_optimized_revenue"],
+            baseline_profit=base_profit,
+            optimized_profit=opt_profit,
+            profit_uplift_gbp=round(opt_profit - base_profit, 2),
+            profit_uplift_pct=res["profit_uplift_pct"],
+            baseline_margin_pct=res["baseline_margin_pct"],
+            optimized_margin_pct=res["realized_portfolio_margin_pct"],
+            sku_allocations=[PortfolioSkuResult(**item) for item in res["products"]]
+        )
+
+    def get_visualization_data(self) -> dict:
+        """Aggregates rich datasets across 3,484 SKUs and monthly trends for interactive charts."""
+        df = self.recommendations_df
+        if df is None or len(df) == 0:
+            return {"error": "No recommendations loaded"}
+
+        work = df.copy()
+        work["profit_delta"] = work["expected_profit"] - work["baseline_profit"]
+        work["action"] = np.where(
+            work["price_change_pct"] > 0.01, "Increase",
+            np.where(work["price_change_pct"] < -0.01, "Decrease", "Hold")
+        )
+
+        # 1. Scatter Frontier: top 220 SKUs by absolute profit impact
+        top_scatter = work.reindex(work["profit_delta"].abs().sort_values(ascending=False).index).head(220)
+        scatter_points = [
+            {
+                "sku": str(r["sku"]),
+                "desc": str(r["description"])[:36],
+                "elasticity": round(float(r["elasticity"]), 3),
+                "price_change_pct": round(float(r["price_change_pct"]), 2),
+                "profit_delta": round(float(r["profit_delta"]), 2),
+                "expected_margin_pct": round(float(r["expected_margin_pct"]), 2),
+                "action": str(r["action"]),
+            }
+            for _, r in top_scatter.iterrows()
+        ]
+
+        # 2. Price Change Distribution Histogram
+        bins = [-25, -15, -10, -5, -0.5, 0.5, 5, 10, 15, 25]
+        labels = ["-20% to -15%", "-15% to -10%", "-10% to -5%", "-5% to 0%", "Hold (~0%)", "0% to +5%", "+5% to +10%", "+10% to +15%", "+15% to +20%"]
+        counts, _ = np.histogram(work["price_change_pct"].clip(-24.9, 24.9), bins=bins)
+        histogram = [{"bucket": lbl, "count": int(c)} for lbl, c in zip(labels, counts)]
+
+        # 3. Profit Waterfall Bridge
+        base_gp = float(work["baseline_profit"].sum())
+        inc_gain = float(work.loc[work["action"] == "Increase", "profit_delta"].sum())
+        dec_gain = float(work.loc[work["action"] == "Decrease", "profit_delta"].sum())
+        hold_gain = float(work.loc[work["action"] == "Hold", "profit_delta"].sum())
+        opt_gp = float(work["expected_profit"].sum())
+
+        # 4. Action Breakdown
+        action_counts = work["action"].value_counts().to_dict()
+
+        # 5. Top 12 Highest Profit-Uplift SKUs
+        top12 = work.sort_values("profit_delta", ascending=False).head(12)
+        top_skus = [
+            {
+                "sku": str(r["sku"]),
+                "desc": str(r["description"])[:24],
+                "profit_delta": round(float(r["profit_delta"]), 2),
+                "price_change_pct": round(float(r["price_change_pct"]), 1),
+            }
+            for _, r in top12.iterrows()
+        ]
+
+        # 6. Monthly Trends & Country Breakdown from Tableau feed
+        monthly_trends = []
+        top_countries = []
+        trends_path = BASE_DIR / "dashboard" / "tableau_data" / "tableau_monthly_demand_trends.csv"
+        if trends_path.exists():
+            mt = pd.read_csv(trends_path)
+            m_agg = mt.groupby("YearMonth", as_index=False).agg(
+                revenue=("Total_Revenue", "sum"),
+                profit=("Total_Gross_Profit", "sum"),
+                units=("Total_Units", "sum"),
+                wholesale_units=("Wholesale_Units", "sum"),
+            ).sort_values("YearMonth")
+            monthly_trends = [
+                {
+                    "month": str(r["YearMonth"]),
+                    "revenue": round(float(r["revenue"]), 2),
+                    "profit": round(float(r["profit"]), 2),
+                    "wholesale_pct": round(float(r["wholesale_units"] / r["units"] * 100.0) if r["units"] > 0 else 0.0, 1),
+                }
+                for _, r in m_agg.iterrows()
+            ]
+            c_agg = mt.groupby("Country", as_index=False).agg(
+                revenue=("Total_Revenue", "sum"),
+                profit=("Total_Gross_Profit", "sum"),
+            ).sort_values("revenue", ascending=False).head(10)
+            top_countries = [
+                {
+                    "country": str(r["Country"]),
+                    "revenue": round(float(r["revenue"]), 2),
+                    "profit": round(float(r["profit"]), 2),
+                }
+                for _, r in c_agg.iterrows()
+            ]
+
+        return {
+            "scatter_frontier": scatter_points,
+            "price_histogram": histogram,
+            "waterfall": {
+                "baseline_profit": round(base_gp, 2),
+                "increase_uplift": round(inc_gain, 2),
+                "decrease_uplift": round(dec_gain, 2),
+                "hold_delta": round(hold_gain, 2),
+                "optimized_profit": round(opt_gp, 2),
+            },
+            "action_breakdown": {
+                "Increase": int(action_counts.get("Increase", 0)),
+                "Decrease": int(action_counts.get("Decrease", 0)),
+                "Hold": int(action_counts.get("Hold", 0)),
+            },
+            "top_uplift_skus": top_skus,
+            "monthly_trends": monthly_trends,
+            "top_countries": top_countries,
+        }
 
 # Singleton instance
 service = PricingService()

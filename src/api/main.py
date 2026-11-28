@@ -15,7 +15,9 @@ from src.api.schemas import (
     ForecastRequest, ForecastResponse,
     PricingRecommendRequest, PricingRecommendResponse,
     PricingResultsResponse, BusinessImpactResponse,
-    ScenarioSimulateRequest, ScenarioSimulateResponse
+    ScenarioSimulateRequest, ScenarioSimulateResponse,
+    TieredPricingRequest, TieredPricingResponse,
+    PortfolioOptimizeRequest, PortfolioOptimizeResponse
 )
 from src.api.service import service
 
@@ -95,11 +97,13 @@ def recommend_price(request: PricingRecommendRequest):
 
 @app.get("/pricing/results", response_model=PricingResultsResponse, tags=["Pricing Optimization"])
 def get_pricing_results(
-    limit: int = Query(100, ge=1, le=5000, description="Max recommendations to return")
+    limit: int = Query(100, ge=1, le=5000, description="Max recommendations to return"),
+    search: str = Query(None, description="Optional SKU or description substring filter"),
+    action: str = Query(None, description="Optional action filter: Increase, Decrease, or Hold")
 ):
     """Retrieves saved dynamic pricing recommendations across the catalog."""
     try:
-        return service.get_pricing_results(limit=limit)
+        return service.get_pricing_results(limit=limit, search=search, action=action)
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
@@ -123,6 +127,40 @@ def simulate_scenario(request: ScenarioSimulateRequest):
         return service.simulate_executive_scenario(request)
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@app.post("/pricing/tiers", response_model=TieredPricingResponse, tags=["B2B Volume & Contract Pricing"])
+def get_tiered_pricing_quote(request: TieredPricingRequest):
+    """
+    Generates a 3-tier B2B wholesale volume-break quote schedule (Spot, Case Pack, Bulk Pallet)
+    adjusted for customer RFM segment with strict margin floor protection.
+    """
+    try:
+        return service.calculate_tiered_quote(request)
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@app.post("/portfolio/optimize", response_model=PortfolioOptimizeResponse, tags=["Operations Research Portfolio Optimizer"])
+def optimize_portfolio_bundle(request: PortfolioOptimizeRequest):
+    """
+    Solves joint multi-SKU price optimization using SciPy SLSQP under cross-elasticity
+    cannibalization and portfolio-wide gross margin constraints.
+    """
+    try:
+        return service.optimize_portfolio(request)
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@app.get("/analytics/visualizations", tags=["Visual Analytics"])
+def get_analytics_visualizations():
+    """Returns aggregated & sampled datasets across 3,484 SKUs and monthly trends for interactive charts."""
+    try:
+        return service.get_visualization_data()
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
 
 if __name__ == "__main__":
     import uvicorn
